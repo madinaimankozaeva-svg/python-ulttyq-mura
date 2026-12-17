@@ -4,14 +4,13 @@
 Іске қосу:  streamlit run app.py
 """
 
-import csv
 import os
-import threading
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 import streamlit as st
 
+import storage
 import tasks as T
 from lessons import LESSONS
 
@@ -19,9 +18,9 @@ from lessons import LESSONS
 APP_TITLE = "Python + Ұлттық мұра"
 CLASSES = ["9 «А»", "9 «Г»"]          # сыныптар тізімі
 TEACHER_PASSWORD = "ustaz2027"        # компьютерде іске қосқандағы құпиясөз
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
-RESULTS_FILE = os.path.join(DATA_DIR, "results.csv")
-DIAG_FILE = os.path.join(DATA_DIR, "diagnostics.csv")
+RESULTS_FILE = "results.csv"
+DIAG_FILE = "diagnostics.csv"
+KZ_TIME = timezone(timedelta(hours=5))  # Қазақстан уақыты (UTC+5)
 # =====================================================================
 
 RESULTS_COLS = ["uaqyt", "oqushy", "synyp", "tapsyrma", "dengei", "durys", "talpynys"]
@@ -34,32 +33,17 @@ try:
 except Exception:
     pass
 
-_lock = threading.Lock()
-os.makedirs(DATA_DIR, exist_ok=True)
+# ---------------- Деректер (storage.py арқылы) ----------------
+def append_row(name, cols, row):
+    storage.append_row(name, cols, row)
 
 
-# ---------------- Деректер ----------------
-def append_row(path, cols, row):
-    with _lock:
-        new = not os.path.exists(path)
-        with open(path, "a", newline="", encoding="utf-8-sig") as f:
-            w = csv.writer(f)
-            if new:
-                w.writerow(cols)
-            w.writerow(row)
-
-
-def load(path, cols):
-    if not os.path.exists(path):
-        return pd.DataFrame(columns=cols)
-    try:
-        return pd.read_csv(path, encoding="utf-8-sig")
-    except Exception:
-        return pd.DataFrame(columns=cols)
+def load(name, cols):
+    return storage.load(name, cols)
 
 
 def now():
-    return datetime.now().strftime("%Y-%m-%d %H:%M")
+    return datetime.now(KZ_TIME).strftime("%Y-%m-%d %H:%M")
 
 
 def solved_ids(name, klass):
@@ -411,6 +395,14 @@ elif page == "👩‍🏫 Мұғалім панелі":
             st.error("Құпиясөз қате.")
         st.stop()
 
+    if storage.backend() == "github":
+        st.success("💾 Нәтижелер GitHub-та тұрақты сақталады.")
+    else:
+        st.warning("⚠️ Нәтижелер тек осы компьютердегі data папкасында сақталады. "
+                   "Бұлтта (Streamlit Cloud) бұл жеткіліксіз: Secrets-ке GITHUB_TOKEN мен DATA_REPO қосыңыз.")
+    if storage.last_error():
+        st.error("Сақтау қатесі: " + storage.last_error())
+
     df = load(RESULTS_FILE, RESULTS_COLS)
     ddf = load(DIAG_FILE, DIAG_COLS)
     sel = st.multiselect("Сыныптар", CLASSES, default=CLASSES)
@@ -494,13 +486,13 @@ elif page == "👩‍🏫 Мұғалім панелі":
             st.bar_chart(sv)
 
     with tab4:
-        st.markdown("Деректерді **әр сабақтан кейін** жүктеп алып, сақтап отырыңыз.")
-        if os.path.exists(RESULTS_FILE):
-            with open(RESULTS_FILE, "rb") as f:
-                st.download_button("⬇️ Тапсырма нәтижелері (CSV)", f, "natijeler.csv", "text/csv")
-        if os.path.exists(DIAG_FILE):
-            with open(DIAG_FILE, "rb") as f:
-                st.download_button("⬇️ Диагностика нәтижелері (CSV)", f, "diagnostika.csv", "text/csv")
+        st.markdown("Деректерді Excel-де ашу үшін жүктеп алыңыз.")
+        res_b = storage.download_bytes(RESULTS_FILE)
+        if res_b:
+            st.download_button("⬇️ Тапсырма нәтижелері (CSV)", res_b, "natijeler.csv", "text/csv")
+        diag_b = storage.download_bytes(DIAG_FILE)
+        if diag_b:
+            st.download_button("⬇️ Диагностика нәтижелері (CSV)", diag_b, "diagnostika.csv", "text/csv")
         with st.expander("🔑 Тапсырмалардың эталон шешімдері"):
             for t in T.TASKS:
                 st.markdown(f"**{t['id']} · {t['title']}**")
