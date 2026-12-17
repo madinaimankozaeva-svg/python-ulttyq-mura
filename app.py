@@ -141,7 +141,12 @@ def banner(title, subtitle):
 with st.sidebar:
     st.markdown("## 🇰🇿 " + APP_TITLE)
     st.markdown("---")
-    name = st.text_input("👤 Аты-жөнің", key="name").strip()
+    raw_name = st.text_input("👤 Тегің және атың", key="name",
+                             placeholder="Мысалы: Серікова Айгерім")
+    # Бос орындарды тазалап, әр сөзді бас әріппен жазамыз:
+    # «  серікова   айгерім » -> «Серікова Айгерім» - бір оқушы екі рет шықпайды
+    name = " ".join(w[:1].upper() + w[1:].lower() for w in raw_name.split())
+    st.caption("Әр кірген сайын тегің мен атыңды дәл осылай жаз.")
     klass = st.selectbox("🏫 Сыныбың", CLASSES, key="klass")
     st.markdown("---")
     page = st.radio(
